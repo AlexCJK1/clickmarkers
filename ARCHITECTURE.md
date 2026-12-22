@@ -181,7 +181,8 @@ A registry entry (`company/connectors.json`):
 - `type`: `http` or `sse` (remote) or `stdio` (a program on this machine). claude.ai's own connectors are
   not supported: they ride on a Claude subscription login.
 - Secrets are referenced as `${NAME}` in `headers` or `env`. The value travels in the run's environment and
-  Claude Code fills it in, so a token never sits on a command line.
+  Claude Code fills it in, so a token never sits on a command line. The connectors themselves go in over stdin:
+  with your own Claude Code (`claudePath` in `lanes`), use 2.1.326 or newer, or the run ends at its start.
 - `own: true` marks the office's own servers (`servers/`): they are given the secrets file's path, never
   the values. `{root}` in an argument is this install's folder. `media: true` also gives one the media
   folders, the only place it may read pictures from.

@@ -112,7 +112,7 @@ export async function runAgent({ office, ticket, agent, phase, lane = 'api', cap
         ...(onWeb ? [] : ['mcp__office__brain_read']),
         ...(a.web ? ['WebSearch', 'WebFetch'] : []),
       ],
-      model: shortModel(a.model),
+      model: modelId(a.model), // the full id: a short name would let Claude Code pick the version, and it moves
     };
   }
   const canUseTool = toolGate({
@@ -397,4 +397,3 @@ export function agentHook(gate) {
     },
   ];
 }
-const shortModel = m => (['opus', 'sonnet', 'haiku'].includes(m) ? m : modelId(m));
