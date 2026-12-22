@@ -397,11 +397,8 @@ export function serve(office) {
             // a page from before the hash was sent shows nothing of the refusal, so the office says so where the owner will see it
             const why = 'Approve came from an old page: reload it, nothing was approved.';
             emit('approval', { ticket: id, agent: t.agent, verdict: 'not approved', note: why });
-            try {
-              await office.phone?.send?.(why);
-            } catch {
-              // the phone is a courtesy; the refusal is already on the page and the wire
-            }
+            // the phone is a courtesy, and may take its time; the refusal is already on the page and the wire
+            Promise.resolve(office.phone?.send?.(why)).catch(() => {});
             return json(res, 409, { error: 'reload: the draft has changed or the page is old' });
           }
           try {

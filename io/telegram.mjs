@@ -12,15 +12,26 @@ import { parseAt, fmtAt } from '../core/when.mjs';
 import { evalLine, afterOkAt, EVALS_ID } from '../company/evals.mjs';
 import { draftHash } from '../company/tickets.mjs';
 import { mediaFile } from '../core/media.mjs';
+import { post, reason } from './post.mjs';
 
 const API = 'https://api.telegram.org';
 const MAX = 3500;
+const RETRY_WAITS = [1000, 3000, 6000]; // between tries of one send, and so how many more tries it gets
+const LATER_MS = 60000; // a WAITING message that did not go: tried again after this, then twice as long, up to...
+const LATER_MAX_MS = 15 * 60000;
 export const esc = s =>
   String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 export { mediaFile };
+/** A message written for the phone (HTML) as plain text: the same words, no tags. */
+const plainText = html =>
+  String(html || '')
+    .replace(/<\/?(?:b|i|pre)>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 const clip = (s, n = MAX) => {
   s = String(s || '');
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
@@ -95,32 +106,125 @@ export class Phone {
     this.offset = 0;
     this.stopped = false;
     this.me = '';
+    this.post = post;
+    this.wait = ms => new Promise(r => setTimeout(r, ms));
+    this.quietUntil = 0; // Telegram asked for no messages before this (429)
+    this.slowMs = 60000; // a message from the owner that takes longer to handle no longer holds up the next one
+    // WAITING messages that are not known to have arrived, by ticket: { hash, status, since, tries, next, why, parts, lost }.
+    // status: 'trying' (at work on it, nothing has left), 'sending' (the connection is up), 'unsent' (certainly not there:
+    // tried again later) or 'unclear' (may be there: never sent again on its own). `parts` step messages are there;
+    // `lost`: the one after them may be. The text is not kept: a later try is written from the draft waiting by then.
+    this.unsent = new Map(Object.entries(this.state_.read().unsent || {}));
+    this.sending = new Map(); // by ticket, the WAITING send at work now: { hash, done }
+    for (const e of this.unsent.values()) {
+      if (e.status === 'sending')
+        Object.assign(e, { status: 'unclear', why: 'the office stopped while it was being sent' });
+      if (e.status === 'trying')
+        Object.assign(e, { status: 'unsent', why: e.why || 'the office stopped before it was sent' });
+    }
   }
   state() {
-    return { on: this.on, reason: this.reason, chat: this.chat ? this.chat.slice(0, 3) + '…' : '', bot: this.me };
+    // a phone the owner switched off is not missing anything; one that is off because its token was refused is
+    const wanted = this.on || this.reason === 'token rejected';
+    return {
+      on: this.on,
+      reason: this.reason,
+      chat: this.chat ? this.chat.slice(0, 3) + '…' : '',
+      bot: this.me,
+      unreached: [...this.unsent]
+        .filter(([id, e]) => wanted && e.why && this.office.tickets.get(id)?.state === 'waiting')
+        .map(([id, e]) => ({ ticket: id, maybe: e.status === 'unclear', since: e.since, why: e.why })),
+    };
   }
-  async call(method, body) {
-    const res = await fetch(`${API}/bot${this.token}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body || {}),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!j.ok) throw new Error(`telegram ${method}: ${redact(String(j.description || res.status))}`);
-    return j.result;
-  }
-  async send(text, extra = {}) {
-    if (!this.on) return null;
+  /** Write to phone.json without losing what else is in it. A disk that refuses must not stop a message. */
+  save(patch = {}) {
     try {
-      return await this.call('sendMessage', {
-        chat_id: this.chat,
-        text: clip(text, 4000),
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-        ...extra,
+      this.state_.write({ ...this.state_.read(), ...patch, unsent: Object.fromEntries(this.unsent) });
+    } catch (e) {
+      log.warn('phone state:', e.message);
+    }
+  }
+  /** Text about a failure, fit for the log and the page: the token is in every address the phone calls. */
+  clean(s) {
+    let out = redact(s);
+    if (this.token) for (const t of [this.token, encodeURIComponent(this.token)]) out = out.split(t).join('***');
+    return out;
+  }
+  /**
+   * One call to Telegram. An error says what may be done about it: `maybe` (the message may have gone all the same),
+   * `again` (it certainly did not, and another try may work), `code`, `retryAfter` (seconds, with a 429).
+   */
+  async call(method, body, { form = null, answerMs = 60000, onUp } = {}) {
+    const fail = (why, about) => Object.assign(new Error(`telegram ${method}: ${this.clean(why)}`), about);
+    let res;
+    try {
+      const raw = form && new Response(form);
+      res = await this.post(`${API}/bot${this.token}/${method}`, {
+        headers: { 'content-type': raw ? raw.headers.get('content-type') : 'application/json' },
+        body: raw ? Buffer.from(await raw.arrayBuffer()) : JSON.stringify(body || {}),
+        answerMs,
+        onUp,
       });
     } catch (e) {
-      log.warn('phone:', e.message);
+      const unsent = e.sent === false;
+      throw fail(`${reason(e)} (${unsent ? 'nothing was sent' : 'it may have been sent'})`, {
+        maybe: !unsent,
+        again: unsent,
+      });
+    }
+    let j = null;
+    try {
+      j = JSON.parse(res.text);
+    } catch {
+      // a gateway's own page, or half an answer: what became of the call is not known
+    }
+    if (j?.ok) return j.result;
+    // Telegram's own refusal (4xx) means it did nothing. A 5xx says only that something broke on the way.
+    const refused = j?.ok === false && res.status >= 400 && res.status < 500;
+    throw fail(String(j?.description || `HTTP ${res.status}`), {
+      maybe: !refused,
+      again: refused && res.status === 429,
+      code: refused ? res.status : 0,
+      retryAfter: refused ? +j.parameters?.retry_after || 0 : 0,
+    });
+  }
+  /** call(), tried again while that cannot make a message arrive twice. `still()` false: no longer wanted, so given up.
+   *  `longest` (ms): a caller that can come back later does not sit out a longer wait than this. `mark` hears true
+   *  when a try may be on its way from then on, false when it turns out that it certainly did not go. */
+  async patiently(method, body, { still = () => true, longest = Infinity, mark = () => {}, ...opts } = {}) {
+    for (let i = 0; ; i++) {
+      const hold = this.quietUntil - Date.now();
+      if (hold > longest)
+        throw new Error(`telegram ${method}: Telegram asked for no messages for ${Math.ceil(hold / 1000)} s`);
+      if (hold > 0) await this.wait(hold);
+      if (!still()) throw Object.assign(new Error(`telegram ${method}: no longer wanted`), { stale: true });
+      try {
+        return await this.call(method, body, { ...opts, onUp: () => mark(true) });
+      } catch (e) {
+        if (!e.maybe) mark(false);
+        if (e.retryAfter) this.quietUntil = Math.max(this.quietUntil, Date.now() + e.retryAfter * 1000);
+        if (!e.again || i >= RETRY_WAITS.length) throw e;
+        if (!e.retryAfter) await this.wait(RETRY_WAITS[i]);
+      }
+    }
+  }
+  /** Send a message: the message as Telegram has it, or null. `out`, if given, is told why not: { why, maybe, stale }. */
+  async send(text, extra = {}, out = {}) {
+    if (!this.on) return null;
+    const about = { chat_id: this.chat, disable_web_page_preview: true, ...extra };
+    const { still, longest, mark } = out;
+    const opts = { still, longest, mark };
+    try {
+      try {
+        return await this.patiently('sendMessage', { ...about, text: clip(text, 4000), parse_mode: 'HTML' }, opts);
+      } catch (e) {
+        if (e.code !== 400 || !/parse entities/i.test(e.message)) throw e;
+        log.warn('phone: formatting refused, so it goes as plain text:', e.message);
+        return await this.patiently('sendMessage', { ...about, text: clip(plainText(text), 4000) }, opts);
+      }
+    } catch (e) {
+      Object.assign(out, { why: e.message, maybe: !!e.maybe, stale: !!e.stale });
+      if (!e.stale) log.warn('phone:', e.message);
       return null;
     }
   }
@@ -132,9 +236,33 @@ export class Phone {
    * with a marker). Steps too long for one message go first in messages of their own; if they cannot be sent that
    * way either, the message carries no APPROVE button and points to the page. So does a cut draft in which no
    * AFTER YOUR OK heading is found (afterOkAt, the rule the rest of the office uses).
+   * A message that certainly did not go is kept and tried again later (retryWaiting). One that may have gone is not
+   * sent again: the page says so instead. While a draft is being sent, another call for the same one (a tap on an
+   * older message, say) waits for that send and starts none of its own.
    */
   async notifyWaiting(t, agentName) {
     if (!this.on || !t) return;
+    const hash = draftHash(t.draft);
+    const now = this.sending.get(t.id);
+    if (now?.hash === hash) return now.done;
+    const job = { hash, done: null };
+    this.sending.set(t.id, job);
+    job.done = this.sendWaiting(t, agentName, hash).finally(() => {
+      if (this.sending.get(t.id) === job) this.sending.delete(t.id);
+    });
+    return job.done;
+  }
+  async sendWaiting(t, agentName, hash) {
+    const old = this.unsent.get(t.id);
+    const e = { hash, status: 'trying', since: Date.now(), tries: 0, next: 0, why: '', parts: 0, lost: false };
+    if (old?.hash === hash) Object.assign(e, { ...old, status: 'trying' });
+    this.unsent.set(t.id, e);
+    this.save();
+    // a send that waits for its next try is given up once this draft is not the one waiting any more
+    const still = () => {
+      const now = this.office.tickets.get(t.id);
+      return this.unsent.get(t.id) === e && now?.state === 'waiting' && draftHash(now.draft) === hash;
+    };
     const checked = evalLine(t.eval, this.office.company.agent(EVALS_ID)?.name || 'EVALUATIONS'); // one line: checked, problems left, or not checked
     // when the steps would run once approved, so the owner sees it before he taps (a time it cannot read: no APPROVE)
     const runs = t.runs && t.runs.hash === draftHash(t.draft) ? t.runs : null;
@@ -155,6 +283,12 @@ export class Phone {
     const room = LIMIT - head.length - PRE;
     let body;
     let approvable = !runs?.error;
+    // written down as it happens, so that an office that stops mid-send knows afterwards what can have left
+    const jot = patch => {
+      Object.assign(e, patch);
+      this.save();
+    };
+    let held = null; // a step message that certainly did not go holds this one back: both go on the later try
     if (escLen(draft) <= room) body = draft;
     else if (!steps) {
       // cut, and no steps heading found: there may be steps in what is cut, so the owner is not offered an OK he cannot see the whole of
@@ -166,20 +300,58 @@ export class Phone {
       // the steps alone are more than a message holds: they go first, in messages of their own
       const label = (i, n) => `<b>AFTER YOUR OK (part ${i} of ${n})</b>\n`;
       const parts = pieces(steps, LIMIT - label(99, 99).length - PRE);
-      let said = parts.length <= MAX_STEP_MESSAGES;
-      for (let i = 0; said && i < parts.length; i++)
-        said = !!(await this.send(`${label(i + 1, parts.length)}<pre>${esc(parts[i])}</pre>`));
+      // a part that may or may not have arrived (lost) is not sent again, and the owner is not offered an OK on it
+      let said = parts.length <= MAX_STEP_MESSAGES && !e.lost;
+      for (let i = e.parts; said && i < parts.length; i++) {
+        const out = { still, longest: LATER_MS, mark: up => jot({ lost: up }) };
+        said = !!(await this.send(`${label(i + 1, parts.length)}<pre>${esc(parts[i])}</pre>`, undefined, out));
+        if (said) jot({ parts: i + 1, lost: false });
+        else if (out.maybe === false) held = out;
+        else jot({ lost: true });
+      }
       approvable = said;
-      const note = said
+      const where = said
         ? `The outbound steps (${steps.length} characters) are in the ${parts.length} messages above. APPROVE covers them.`
         : `The outbound steps (${steps.length} characters) are too long for the phone. Read them on the page and approve there.`;
-      body = `${cutMiddle(prose, room - escLen(note) - 2)}\n\n${note}`;
+      body = `${cutMiddle(prose, room - escLen(where) - 2)}\n\n${where}`;
     }
     const row = [
       ...(approvable ? [{ text: '✅ APPROVE', callback_data: `ok:${t.id}:${draftHash(t.draft)}` }] : []),
       { text: '↩ REJECT', callback_data: `no:${t.id}` },
     ];
-    await this.send(`${head}<pre>${esc(body)}</pre>`, { reply_markup: { inline_keyboard: [row] } });
+    const out = held || { still, longest: LATER_MS, mark: up => jot({ status: up ? 'sending' : 'trying' }) };
+    const sent =
+      !held && (await this.send(`${head}<pre>${esc(body)}</pre>`, { reply_markup: { inline_keyboard: [row] } }, out));
+    if (this.unsent.get(t.id) !== e) return; // a newer draft has taken its place
+    const missed = !!e.why;
+    if (sent || out.stale) this.unsent.delete(t.id);
+    else {
+      e.status = out.maybe ? 'unclear' : 'unsent';
+      e.why = out.why || 'not sent';
+      e.next = Math.max(Date.now() + Math.min(LATER_MS * 2 ** e.tries++, LATER_MAX_MS), this.quietUntil);
+    }
+    this.save();
+    if (sent && missed) emit('phone', { state: 'reached', ticket: t.id });
+    if (!sent && !out.stale && !missed) emit('phone', { state: 'not reached', ticket: t.id, maybe: !!out.maybe });
+  }
+  /** Try the kept WAITING messages whose time has come, each from its ticket as it is now; forget those not waiting. */
+  async retryWaiting(now = Date.now()) {
+    if (this.retrying) return;
+    this.retrying = true;
+    try {
+      for (const [id, e] of [...this.unsent]) {
+        if (this.unsent.get(id) !== e) continue; // sent, or taken over by a newer draft, while another was being tried
+        if (this.sending.has(id)) continue; // at work now: that send needs its entry, and clears it itself
+        const t = this.office.tickets.get(id);
+        if (t?.state !== 'waiting') {
+          this.unsent.delete(id);
+          this.save();
+        } else if (e.status === 'unsent' && e.next <= now)
+          await this.notifyWaiting(t, this.office.company.agent(t.agent)?.name);
+      }
+    } finally {
+      this.retrying = false;
+    }
   }
   async notifyDone(t, agentName) {
     if (!this.on || !t) return;
@@ -237,13 +409,11 @@ export class Phone {
         const form = new FormData();
         form.set('chat_id', this.chat);
         form.set('caption', caption ? `${caption}\n${path.basename(f)}`.slice(0, 1000) : path.basename(f));
-        form.set(video ? 'video' : 'photo', new Blob([fs.readFileSync(f)]), path.basename(f));
-        const res = await fetch(`${API}/bot${this.token}/${video ? 'sendVideo' : 'sendPhoto'}`, {
-          method: 'POST',
-          body: form,
-        });
-        const j = await res.json().catch(() => ({}));
-        if (!j.ok) log.warn('phone file:', redact(String(j.description || res.status)));
+        const bytes = fs.readFileSync(f);
+        form.set(video ? 'video' : 'photo', new Blob([bytes]), path.basename(f));
+        // the answer comes after the upload, so the wait grows with the file (50 kB a second is a slow line)
+        const answerMs = 60000 + bytes.length / 50;
+        await this.patiently(video ? 'sendVideo' : 'sendPhoto', null, { form, answerMs });
       } catch (e) {
         log.warn('phone file:', e.message);
       }
@@ -317,7 +487,7 @@ export class Phone {
     let text = String(msg.text || msg.caption || '').trim();
     if (msg.voice || msg.audio) {
       const heard = await this.transcribe(msg.voice || msg.audio).catch(e => {
-        log.warn('voice:', e.message);
+        log.warn('voice:', this.clean(reason(e)));
         return '';
       });
       if (!heard) return this.send(this.voiceWhy || 'I could not make out that voice note. Try again or type it.');
@@ -513,50 +683,54 @@ export class Phone {
   async loop() {
     while (!this.stopped) {
       try {
-        const ups = await this.call('getUpdates', {
-          offset: this.offset,
-          timeout: 25,
-          allowed_updates: ['message', 'callback_query'],
-        });
+        const ups = await this.call(
+          'getUpdates',
+          { offset: this.offset, timeout: 25, allowed_updates: ['message', 'callback_query'] },
+          { answerMs: 40000 },
+        );
         for (const u of ups) {
           this.offset = u.update_id + 1;
-          try {
-            await this.handle(u);
-          } catch (e) {
-            log.warn('phone update:', e.message);
-          }
+          const work = this.handle(u).catch(e => log.warn('phone update:', this.clean(reason(e))));
+          // one at a time, but a reply Telegram makes wait must not keep the owner's next message (/pause, say) out
+          let timer;
+          await Promise.race([work, new Promise(r => (timer = setTimeout(r, this.slowMs)))]);
+          clearTimeout(timer);
         }
+        this.retryWaiting().catch(e => log.warn('phone:', e.message)); // the line works: a good time for what is kept
       } catch (e) {
         log.warn('phone:', e.message);
-        await new Promise(r => setTimeout(r, 15000));
+        await this.wait(15000);
       }
     }
   }
   async start() {
     if (!this.on) return false;
     try {
-      await this.call('deleteWebhook', { drop_pending_updates: false });
+      await this.patiently('deleteWebhook', { drop_pending_updates: false });
     } catch {
       // no webhook to remove, or Telegram is slow: polling works either way
     }
     try {
-      const me = await this.call('getMe');
+      const me = await this.patiently('getMe');
       this.me = me.username;
       log.info(`phone: @${me.username} → chat ${this.chat.slice(0, 3)}…`);
     } catch (e) {
-      log.warn('phone: token rejected,', e.message);
-      this.on = false;
-      this.reason = 'token rejected';
-      return false;
+      if (e.code === 401 || e.code === 404) {
+        log.warn('phone: token rejected,', e.message);
+        this.on = false;
+        this.reason = 'token rejected';
+        return false;
+      }
+      log.warn('phone: not reached yet, it keeps trying:', e.message); // a bad line, not a bad token
     }
+    this.loop();
     const st = this.state_.read();
     if (this.office.cfg.telegram.hello !== false && !(st.helloAt && Date.now() - st.helloAt < 12 * 3600000)) {
       await this.send(
         `🏢 <b>${esc(this.office.company.name)}</b> is open.\nType a job ("design: three posts on the spring offer"); without a desk the office picks one. Drafts that need your OK land here with APPROVE and REJECT. /help for the rest.`,
       );
-      this.state_.write({ ...st, helloAt: Date.now() });
+      this.save({ helloAt: Date.now() });
     }
-    this.loop();
     emit('phone', { state: 'on', bot: this.me });
     return true;
   }
