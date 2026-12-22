@@ -278,7 +278,7 @@ export function evalPrompt({ office, ticket, agent, phase = 'draft', text, calls
     `## The owner's lessons for ${agent.name} (standing rules from his corrections)`,
     lessons.length ? lessons.join('\n') : 'None yet.',
     material.text
-      ? '## Material the desk was given (the only written sources besides your own notes; "you" in it means the desk)'
+      ? '## Material the desk was given (the only written sources besides the date above and your own notes; "you" in it means the desk)'
       : '',
     material.text,
     '## The draft to check',

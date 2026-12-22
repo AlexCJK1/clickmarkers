@@ -186,6 +186,11 @@ test('runPhase: a desk with a claude.ai connector does not run (that would need 
   delete process.env.ANTHROPIC_API_KEY;
 });
 
+test('the Agent SDK is pinned to one exact version: an update is a decision, checked against the gate first', () => {
+  const { dependencies } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.match(dependencies['@anthropic-ai/claude-agent-sdk'], /^\d+\.\d+\.\d+$/);
+});
+
 /* ---------- Claude Opus 5.6 and Claude Sonnet 5.6 ---------- */
 
 test('priceOf: Opus 5.6 and Sonnet 5.6 cost what the 5.5 models cost, fresh, cached and batched', () => {

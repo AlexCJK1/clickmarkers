@@ -1583,7 +1583,14 @@ test("a team member runs on the office's own model version, never on the one Cla
 test('the checker is told the date the desk was told, in the user turn; its system prompt stays the same to the byte', t => {
   const o = office();
   const agent = o.company.agent('gfx');
-  const ticket = o.tickets.create({ text: 'a post for Friday', agent: 'gfx', dept: 'marketing', by: 'owner' });
+  const parent = o.tickets.create({ text: 'the Christmas posts', agent: 'cos', dept: 'exec', by: 'owner' });
+  const ticket = o.tickets.create({
+    text: 'a post for Friday',
+    agent: 'gfx',
+    dept: 'marketing',
+    by: 'owner',
+    parent: parent.id,
+  });
   const ask = () => ({
     check: evalPrompt({ office: o, ticket, agent, text: 'Out on Friday 25 December.' }),
     desk: userPrompt({ ticket, phase: 'draft', vault: o.vault, tz: o.cfg.timezone }),
@@ -1596,6 +1603,8 @@ test('the checker is told the date the desk was told, in the user turn; its syst
     const line = desk.split('\n')[0];
     assert.match(line, /^Now: .*2026/);
     assert.equal(check.user.split('\n')[0], line);
+    // the heading over the material says what counts as a source: it must not rule the date out again
+    assert.match(check.user, /the only written sources besides the date above and your own notes/);
     assert.doesNotMatch(check.system, /Now:/);
   }
   assert.notEqual(one.check.user.split('\n')[0], two.check.user.split('\n')[0]);
