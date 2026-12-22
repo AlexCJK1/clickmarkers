@@ -1,15 +1,16 @@
 // The in-tray: drafts waiting for the owner's OK, newest first. Each shows who wrote it, the evaluations
 // desk's verdict and any note it left, and the draft itself, with Approve and Reject.
 import React, { useState } from 'react';
-import { useActions, useInTray } from '../lib/hooks.js';
+import { useActions, useHealth, useInTray } from '../lib/hooks.js';
 import { useOffice, deskName } from '../lib/store.js';
-import { when } from '../lib/format.js';
+import { phoneLine, when } from '../lib/format.js';
 import { Sheet } from './Sheet.jsx';
 import Ticket, { Verdict } from './Ticket.jsx';
 import { Empty, Icon } from './ui.jsx';
 
 export function TrayList() {
   const items = useInTray();
+  const phone = useHealth()?.phone;
   const names = useOffice(s => x => deskName(s, x));
   const sorted = [...items].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const [open, setOpen] = useState(() => sorted[0]?.id || null);
@@ -31,6 +32,7 @@ export function TrayList() {
               {t.routine ? ' · from a routine' : ''}
             </span>
           </div>
+          {phoneLine(phone, t.id) && <p className="meta">{phoneLine(phone, t.id)}</p>}
           <Verdict t={t} />
           <Ticket t={t} tray open={open === t.id} onToggle={() => setOpen(open === t.id ? null : t.id)} />
         </li>

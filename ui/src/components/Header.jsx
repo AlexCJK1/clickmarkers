@@ -3,7 +3,7 @@
 // API spend, with a button for a new job; the sheets move to the tab bar.
 import React, { useEffect, useState } from 'react';
 import { useActions, useMeters, useCompany, useDrawer, useInTray, useNow, useOnline, useHealth } from '../lib/hooks.js';
-import { usd, usdShort, hm, plural } from '../lib/format.js';
+import { usd, usdShort, hm, phoneNote, plural } from '../lib/format.js';
 import { Icon, Meter, Tip } from './ui.jsx';
 
 export function Mark({ size = 30 }) {
@@ -142,7 +142,7 @@ function OpenState({ compact = false }) {
   );
 }
 
-/** Banners for what needs the owner now: the office cannot be reached, or the API lane is resting. */
+/** Banners for what needs the owner now: the office or the owner's phone cannot be reached, or the API lane is resting. */
 export function Banners() {
   const online = useOnline();
   const lanes = useMeters().lanes || {};
@@ -150,6 +150,7 @@ export function Banners() {
   const health = useHealth();
   const demo = health?.demo;
   const fresh = health?.fresh;
+  const phone = phoneNote(health?.phone);
   return (
     <>
       {demo && (
@@ -185,6 +186,12 @@ export function Banners() {
             No API key: desks cannot run. Put ANTHROPIC_API_KEY in the secrets file; the office reads it within a few
             seconds.
           </span>
+        </div>
+      )}
+      {online && phone && (
+        <div className="banner serious" role="status">
+          <Icon name="serious" size={16} sw={2} />
+          <span>{phone}</span>
         </div>
       )}
       {online && lanes.apiDown && (

@@ -1888,3 +1888,43 @@ test('a connector sign-in opens only a registry OAuth connector with a plain key
   assert.equal(calls.length, 1);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+/* ---------- the phone: the token stays out of the log ---------- */
+
+test('the Telegram token never reaches the log, the page or the disk, whatever a failure carries', async () => {
+  const { Phone } = await import('../io/telegram.mjs');
+  const o = office();
+  const token = '1234567890:' + 'TEST-not-a-real-token-0123456789abc';
+  const t = o.tickets.create({ text: 'a job', agent: 'gfx', dept: 'marketing', by: 'owner' });
+  o.tickets.update(t.id, { state: 'waiting', draft: 'A draft.' });
+  const ph = new Phone(o);
+  Object.assign(ph, { on: true, token, chat: '1', wait: async () => {} });
+  o.phone = ph;
+  const url = `https://api.telegram.org/bot${token}/sendMessage`;
+  const out = [];
+  const { warn, log } = console;
+  console.warn = console.log = (...a) => void out.push(a.join(' '));
+  try {
+    for (const sent of [false, true]) {
+      ph.post = async () => {
+        const cause = Object.assign(new Error(`connect failed for ${url}`), { code: 'ECONNRESET' });
+        throw Object.assign(new TypeError(`failed ${encodeURIComponent(url)}`, { cause }), { sent });
+      };
+      await ph.notifyWaiting(o.tickets.get(t.id), 'DESIGN');
+    }
+    ph.post = async () => ({ status: 404, text: JSON.stringify({ ok: false, error_code: 404, description: url }) });
+    await ph.send('hello');
+  } finally {
+    Object.assign(console, { warn, log });
+  }
+  assert.match(out.join('\n'), /ECONNRESET/, 'the reason is there');
+  const everywhere = [
+    out.join('\n'),
+    JSON.stringify(o.health()),
+    JSON.stringify(o.events.recent(200)),
+    fs.readFileSync(path.join(o.cfg.data, 'phone.json'), 'utf8'),
+  ].join('\n');
+  for (const secretPart of [token, encodeURIComponent(token), token.split(':')[1]])
+    assert.ok(!everywhere.includes(secretPart), 'no part of the token');
+  o.stop();
+});

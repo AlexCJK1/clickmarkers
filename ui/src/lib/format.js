@@ -94,6 +94,30 @@ export function modelName(m) {
   const x = s.replace(/^claude-/, '').match(/^([a-z]+)-(\d+)-(\d+)/);
   return x ? `${x[1].charAt(0).toUpperCase()}${x[1].slice(1)} ${x[2]}.${x[3]}` : s;
 }
+/** The banner when drafts waiting for the OK did not reach the owner's phone (health.phone), or ''. */
+export function phoneNote(phone) {
+  const all = phone?.unreached || [];
+  const maybe = all.filter(u => u.maybe).length;
+  const no = all.length - maybe;
+  const next =
+    phone?.on === false
+      ? `The phone link is off${phone.reason ? ` (${phone.reason})` : ''}.`
+      : 'The office keeps trying.';
+  const sure = no
+    ? `Your phone was not reached: ${plural(no, 'draft')} waiting for your OK ${no === 1 ? 'is' : 'are'} not on it yet. ${next}`
+    : '';
+  const unsure = maybe
+    ? `${no ? `${maybe} more` : plural(maybe, 'draft')} may not have reached your phone, and ${maybe === 1 ? 'is' : 'are'} not sent again so that you do not get the same message twice.`
+    : '';
+  return [sure, unsure, all.length ? 'Every one is in the in-tray.' : ''].filter(Boolean).join(' ');
+}
+/** The same for one draft in the in-tray, or ''. */
+export function phoneLine(phone, id) {
+  const u = (phone?.unreached || []).find(x => x.ticket === id);
+  if (!u) return '';
+  if (u.maybe) return 'May not have reached your phone; not sent again';
+  return `Not on your phone yet; ${phone.on === false ? 'the phone link is off' : 'the office keeps trying'}`;
+}
 /** Sentence case for labels that arrive in capitals ("NEW LEADS PER DAY" to "New leads per day"). */
 export function sentence(s) {
   const t = String(s || '').trim();

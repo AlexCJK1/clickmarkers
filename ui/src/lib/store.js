@@ -249,7 +249,8 @@ function absorb(e) {
     if (p) patch.pulses = [...state.pulses.filter(x => Date.now() - x.at < 15000), p];
   }
   set(patch);
-  if (['ticket', 'run', 'approval', 'board', 'lane', 'intake', 'workflow', 'delegate'].includes(e.type)) refreshSoon();
+  if (['ticket', 'run', 'approval', 'board', 'lane', 'intake', 'workflow', 'delegate', 'phone'].includes(e.type))
+    refreshSoon();
   if (e.type === 'spend' || e.type === 'connector' || e.type === 'stats') refreshSlow();
   if (e.type === 'routine') refreshRoutines();
 }

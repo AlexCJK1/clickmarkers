@@ -52,7 +52,7 @@ owner ──page (web)────────┐                               
 | Evaluations | `company/evals.mjs` | the check between a draft and the owner (section 3) |
 | Ledger and lanes | `core/ledger.mjs`, `core/lanes.mjs` | spend by day, desk and lane; the ceiling, the per-desk budget, the per-run cap |
 | Guard | `core/guard.mjs` | fences outside material and flags text that tries to give orders |
-| Phone | `io/telegram.mjs` | jobs, results with pictures, APPROVE and REJECT, voice notes |
+| Phone | `io/telegram.mjs`, `io/post.mjs` | jobs, results with pictures, APPROVE and REJECT, voice notes |
 | Page | `io/server.mjs`, `ui/` → `web/dist` | the JSON API, the event stream, the page |
 | CLI | `bin/clickmarkers.mjs` | demo, serve, check, run, tickets, ledger, routines, connect |
 
@@ -80,6 +80,10 @@ owner ──page (web)────────┐                               
 - **The OK.** APPROVE is tied to a fingerprint of the draft the owner saw (the phone button carries it, the
   page sends it). The draft is frozen on the ticket and the execute run is given that frozen text and
   nothing else. A draft that changed since it was shown approves nothing.
+- **When the phone cannot be reached.** A send is tried again (three times) only when nothing can have left, or when
+  Telegram said to wait (429). After an unclear failure it is not: the owner could get the same message twice.
+  `io/post.mjs` is what tells the two apart. A WAITING message that did not go is kept in `phone.json` by its ticket,
+  never by its text, and tried again from the draft waiting by then; the page says the phone was not reached.
 - **Delegation.** A lead calls `delegate(to, title, text, after?)`; the child is a ticket with a parent;
   `after` makes it wait for a sibling and puts that result in front of it. The parent goes `blocked`,
   then gets a `wrap` run.
