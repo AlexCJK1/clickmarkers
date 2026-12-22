@@ -116,7 +116,7 @@ test('prompt: the system prompt is byte-stable across runs; per-run material sit
     phase: 'draft',
   });
   assert.equal(req.body.system[0].cache_control.ttl, '1h');
-  assert.equal(req.model, 'claude-opus-5-5');
+  assert.equal(req.model, 'claude-opus-5-6');
   // which remote servers are usable depends on the machine's sign-ins; whatever is there, outbound tools are off in a draft
   for (const s of (req.body.tools || []).filter(t => t.type === 'mcp_toolset')) {
     const rules = (connectors.get(s.mcp_server_name)?.outbound || []).map(

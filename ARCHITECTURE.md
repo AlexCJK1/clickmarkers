@@ -113,9 +113,14 @@ desk, which runs on Claude, and a job given without a desk's name is routed by C
 on that desk and name it in the job to keep its work off Anthropic entirely. The owner's feedback on its work
 is kept as written, never sorted by Claude.
 
+**An answer that cannot be used.** `quick()`, `oneshot` and `batch` read the stop reason before the text
+(`unusable()` in `engines/messages.mjs`). An answer stopped by `schema_enforcement_failed`, or with no text, is
+counted in the ledger and thrown away: the run fails with the reason, a quick call gives no answer. It is not
+asked again on its own. The office sends no output schema today, so that stop reason is a safeguard.
+
 **Prompt caching.** The system prompt is byte-identical across runs of a desk (company, desk, rules,
 business note, standing notes, skills, lessons, in a fixed order). Everything that changes per run goes
-in the user turn. On Opus and Sonnet 5.5 a cache read costs a twentieth of fresh input; on Haiku 5.5, a tenth.
+in the user turn. On Opus and Sonnet 5.6 a cache read costs a twentieth of fresh input; on Haiku 5.5, a tenth.
 
 **Tool search.** Connector schemas load on demand (`ENABLE_TOOL_SEARCH`). Measured in October 2026:
 Meta's Ads server is 97 tools and about 224,000 tokens up front without it, and 417 tokens with it. A
@@ -123,7 +128,9 @@ registry entry's `only` list (or a desk's `toolsOnly`) trims a server further. `
 <connector>` measures a connector on your own key (one tiny Haiku session per setting).
 
 **Models.** `opus` for desks that think, `sonnet` for routing and digests, `haiku` for sorting lessons.
-Any full model id works.
+Any full model id works. `MODELS` in `company/model.mjs` says which version each short name means: Opus 5.6,
+Sonnet 5.6 and Haiku 5.5. The evaluations desk stays on `claude-opus-5-5`, by full id in `evaluations.model`:
+5.6 has not been tried as the checker.
 
 ## 5. Money
 
@@ -176,7 +183,8 @@ A registry entry (`company/connectors.json`):
 - `type`: `http` or `sse` (remote) or `stdio` (a program on this machine). claude.ai's own connectors are
   not supported: they ride on a Claude subscription login.
 - Secrets are referenced as `${NAME}` in `headers` or `env`. The value travels in the run's environment and
-  Claude Code fills it in, so a token never sits on a command line.
+  Claude Code fills it in, so a token never sits on a command line. The connectors themselves go in over stdin:
+  with your own Claude Code (`claudePath` in `lanes`), use 2.1.326 or newer, or the run ends at its start.
 - `own: true` marks the office's own servers (`servers/`): they are given the secrets file's path, never
   the values. `{root}` in an argument is this install's folder. `media: true` also gives one the media
   folders, the only place it may read pictures from.

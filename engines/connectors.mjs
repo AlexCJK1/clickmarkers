@@ -79,10 +79,10 @@ export class Connectors {
     return this.usable(keys).keys.some(k => this.get(k)?.type === 'inherit');
   }
   /**
-   * SDK mcpServers for a desk. The SDK hands this to Claude Code on its command line, which other programs on the
-   * machine can read, so a secret stays a ${NAME} template here and its value travels in the child's environment
-   * (secretEnv), which Claude Code expands. `resolve: true` puts the values in, for a caller that starts the
-   * server itself (callDirect).
+   * SDK mcpServers for a desk. The SDK sends this to Claude Code over stdin (older ones put it on the command
+   * line, which other programs on the machine can read). Either way a secret stays a ${NAME} template here and
+   * its value travels in the child's environment (secretEnv), which Claude Code expands. `resolve: true` puts
+   * the values in, for a caller that starts the server itself (callDirect).
    */
   sdkServers(keys = [], { resolve = false } = {}) {
     const servers = {};

@@ -102,7 +102,7 @@ export async function runPhase(office, ticket, phase, { childResults = [], signa
  * ledger, with the `ticket` it was for when there is one. `signal` ends the call early (the caller's timeout or
  * a cancel). `spend`, if given, is filled in with the cost, for callers that only get the parsed answer back
  * (quickJson). Returns { text, lane, model, usd, estUsd }, or null when there is no answer (no key, no room,
- * an error): every caller has a plain fallback.
+ * an error, an answer that cannot be used): every caller has a plain fallback.
  */
 export async function quick(
   office,
@@ -151,7 +151,7 @@ export async function quick(
       if (kind === 'billing' || kind === 'auth') office.lanes.apiDown(j.error?.message || `HTTP ${res.status}`);
       return null;
     }
-    const { priceOf } = await import('./messages.mjs');
+    const { priceOf, unusable } = await import('./messages.mjs');
     const usd = priceOf(m, j.usage);
     office.ledger.record({
       agent,
@@ -169,6 +169,7 @@ export async function quick(
       spend.usd = (spend.usd || 0) + usd;
       spend.estUsd = (spend.estUsd || 0) + usd;
     }
+    if (unusable(j)) return null; // after the ledger: an answer that cannot be used is still paid for
     return {
       text: (j.content || [])
         .filter(b => b.type === 'text')

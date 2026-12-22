@@ -6,6 +6,7 @@ import { test } from 'node:test';
 process.env.CLICKMARKERS_NO_MODELS = '1'; // no test may reach a model
 process.env.CLICKMARKERS_NO_LOCAL = '1'; // nor read this machine's office.config.local.json
 import assert from 'node:assert/strict';
+import { MODELS } from '../company/model.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -151,7 +152,9 @@ test('dates and formats follow the copy rules', () => {
   assert.equal(until(now + 26 * 60000, now), 'in 26 min');
   assert.equal(dayHeading(new Date(2026, 9, 11, 23, 0).getTime(), now), 'Yesterday, Sun 11 Oct');
   assert.equal(modelName('claude-opus-5-5'), 'Opus 5.5');
-  assert.equal(modelName('sonnet'), 'Sonnet 5.5');
+  // the short names say what the office really runs
+  for (const [short, id] of Object.entries(MODELS)) assert.equal(modelName(short), modelName(id));
+  assert.equal(modelName('sonnet'), 'Sonnet 5.6');
   assert.equal(sentence('NEW LEADS PER DAY'), 'New leads per day');
   assert.equal(sentence('every tracked link'), 'Every tracked link');
   assert.equal(plural(1, 'desk'), '1 desk');

@@ -31,7 +31,8 @@ export const DEFAULTS = {
   google: { account: '', callbackPort: 8765 }, // the only Google account the office may sign in as (clickmarkers connect google)
   // The EVALUATIONS desk checks a draft before the owner sees it. maxRounds counts checks, not revisions:
   // 1 is one look and no send back, 2 (the default) is one revision, 3 is two.
-  evaluations: { enabled: true, maxRounds: 2, model: 'opus', effort: 'medium' },
+  // The model is a full id on purpose: 5.6 was compared as a writer, never as the checker.
+  evaluations: { enabled: true, maxRounds: 2, model: 'claude-opus-5-5', effort: 'medium' },
 };
 
 function deepMerge(a, b) {

@@ -69,11 +69,11 @@ export default function ClientBrief({ agent, onClose, onSaved }) {
             options={[
               ['haiku', 'Haiku'],
               ['sonnet', 'Sonnet'],
-              ['opus', 'Opus 5.5'],
+              ['opus', 'Opus 5.6'],
             ]}
           />
           <div className="fld-h">
-            Haiku to sort and extract, Sonnet for routing and digests, Opus 5.5 for desks that think.
+            Haiku to sort and extract, Sonnet for routing and digests, Opus 5.6 for desks that think.
           </div>
         </div>
         <div className="fld">
@@ -90,7 +90,7 @@ export default function ClientBrief({ agent, onClose, onSaved }) {
               ['xhigh', 'Extra high'],
             ]}
           />
-          <div className="fld-h">How hard the model thinks. Default is the model's own (medium on Opus 5.5).</div>
+          <div className="fld-h">How hard the model thinks. Default is the model's own (medium on Opus 5.6).</div>
         </div>
         <div className="fld">
           <span className="fld-l">Daily budget on the API</span>

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig, ROOT } from '../core/config.mjs';
 import { Office } from '../company/office.mjs';
-import { runPhase } from '../engines/index.mjs';
+import { runPhase, quick, quickJson } from '../engines/index.mjs';
+import { PRICE, priceOf, runMessages } from '../engines/messages.mjs';
 
 // The tests run on the full example company (templates/agency); the starter in company/ is only five desks.
 const AGENCY = {
@@ -183,4 +184,151 @@ test('runPhase: a desk with a claude.ai connector does not run (that would need 
   assert.equal(r.ok, false);
   assert.match(r.error, /subscription login/);
   delete process.env.ANTHROPIC_API_KEY;
+});
+
+test('the Agent SDK is pinned to one exact version: an update is a decision, checked against the gate first', () => {
+  const { dependencies } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.match(dependencies['@anthropic-ai/claude-agent-sdk'], /^\d+\.\d+\.\d+$/);
+});
+
+/* ---------- Claude Opus 5.6 and Claude Sonnet 5.6 ---------- */
+
+test('priceOf: Opus 5.6 and Sonnet 5.6 cost what the 5.5 models cost, fresh, cached and batched', () => {
+  const M = 1e6;
+  const each = m => [
+    priceOf(m, { input_tokens: M }),
+    priceOf(m, { output_tokens: M }),
+    priceOf(m, { cache_creation_input_tokens: M }),
+    priceOf(m, { cache_read_input_tokens: M }),
+    priceOf(m, { input_tokens: M, output_tokens: M }, { batch: true }),
+  ];
+  // An unknown id is priced as Sonnet, so the total alone would not notice a missing Sonnet row.
+  for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6']) assert.ok(PRICE[m], `${m} has its own row`);
+  assert.deepEqual(each('claude-opus-5-6'), [4, 20, 8, 0.2, 12]);
+  assert.deepEqual(each('claude-sonnet-5-6'), [2, 10, 4, 0.1, 6]);
+});
+
+// A 200 whose stop_reason says the output never matched its schema: billed, and nothing in it may be used.
+const SCHEMA_STOP = 'schema_enforcement_failed';
+const usage = { input_tokens: 1000, output_tokens: 100 }; // $0.006 on Opus, half that in a batch
+const answer = (text, stop_reason) => ({ content: text ? [{ type: 'text', text }] : [], usage, stop_reason });
+/** Run `fn` with a key set and fetch answered by `reply(url, n)`; no request leaves the process. */
+const withApi = async (reply, fn) => {
+  const real = globalThis.fetch;
+  const keep = process.env.CLICKMARKERS_NO_MODELS;
+  const key = process.env.ANTHROPIC_API_KEY;
+  let n = 0;
+  delete process.env.CLICKMARKERS_NO_MODELS;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test-abcdefghijkl';
+  globalThis.fetch = async url => reply(String(url), ++n);
+  try {
+    await fn(() => n);
+  } finally {
+    globalThis.fetch = real;
+    if (keep === undefined) delete process.env.CLICKMARKERS_NO_MODELS;
+    else process.env.CLICKMARKERS_NO_MODELS = keep;
+    if (key === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = key;
+  }
+};
+const live = message => ({ ok: true, status: 200, json: async () => message });
+
+test('quick and quickJson: an answer stopped by schema_enforcement_failed is no answer, even when it parses, and its cost is still counted', async () => {
+  const o = office();
+  const ask = { system: 's', user: 'u', model: 'claude-opus-5-6' };
+  // what it holds may be empty, cut short, or look whole
+  for (const text of ['', '{"verdict":"pa', '{"verdict":"pass","problems":[]}']) {
+    await withApi(
+      () => live(answer(text, SCHEMA_STOP)),
+      async asked => {
+        const spend = {};
+        const before = o.ledger.rows.length;
+        assert.equal(await quickJson(o, { ...ask, spend }), null, `quickJson took ${text || '(nothing)'}`);
+        assert.equal(asked(), 1, 'one request, no silent second bill');
+        assert.equal(spend.usd, 0.006);
+        assert.equal(o.ledger.rows.length, before + 1);
+        assert.equal(await quick(o, ask), null, `quick took ${text || '(nothing)'}`);
+      },
+    );
+  }
+  await withApi(
+    () => live(answer('{"verdict":"pass"}', 'end_turn')),
+    async () => assert.deepEqual(await quickJson(o, ask), { verdict: 'pass' }),
+  );
+  o.stop();
+});
+
+test('oneshot: an answer stopped by schema_enforcement_failed fails the run with the reason and the cost, never a draft', async () => {
+  const o = office();
+  const agent = o.company.agent('gfx');
+  const t = o.tickets.create({ text: 'x', agent: 'gfx', dept: 'marketing', model: 'claude-opus-5-6' });
+  for (const text of ['', 'Post one: half a dra']) {
+    await withApi(
+      () => live(answer(text, SCHEMA_STOP)),
+      async () => {
+        const r = await runMessages({ office: o, ticket: t, agent, phase: 'draft' });
+        assert.equal(r.ok, false);
+        assert.equal(r.text, '');
+        assert.equal(r.kind, 'run');
+        assert.match(r.error, /schema_enforcement_failed/);
+        assert.equal(r.cost.usd, 0.006);
+      },
+    );
+  }
+  o.stop();
+});
+
+test('batch: a "succeeded" result with schema_enforcement_failed, or with no text, fails its ticket with the reason; the good one beside it lands', async () => {
+  const o = office();
+  const results = {
+    empty: answer('', SCHEMA_STOP),
+    cut: answer('Post one: half a dra', SCHEMA_STOP),
+    blank: answer('', 'end_turn'),
+    good: answer('Post one.\nNOTHING TO SEND', 'end_turn'),
+  };
+  const ids = {};
+  for (const k of Object.keys(results)) {
+    const t = o.tickets.create({ text: k, agent: 'gfx', dept: 'marketing' });
+    o.tickets.update(t.id, { state: 'doing', engine: 'batch', runId: `run-${k}` });
+    ids[k] = t.id;
+  }
+  o.batches.st.open = [
+    {
+      id: 'b1',
+      at: Date.now(),
+      items: Object.entries(ids).map(([k, id]) => ({
+        custom_id: k,
+        ticket: id,
+        agent: 'gfx',
+        phase: 'draft',
+        model: 'claude-opus-5-6',
+        at: Date.now(),
+        runId: `run-${k}`,
+      })),
+    },
+  ];
+  const lines = Object.entries(results).map(([custom_id, message]) =>
+    JSON.stringify({ custom_id, result: { type: 'succeeded', message } }),
+  );
+  await withApi(
+    url =>
+      url.endsWith('/results')
+        ? { ok: true, text: async () => lines.join('\n') }
+        : live({ id: 'b1', processing_status: 'ended' }),
+    () => o.batches.poll(),
+  );
+  for (const [k, why] of [
+    ['empty', /schema_enforcement_failed/],
+    ['cut', /schema_enforcement_failed/],
+    ['blank', /end_turn/],
+  ]) {
+    const t = o.tickets.get(ids[k]);
+    assert.equal(t.state, 'failed', k);
+    assert.match(t.error, why, k);
+    assert.equal(t.draft || '', '', `${k}: nothing reaches the owner as a draft`);
+    assert.equal(t.costUsd, 0.003, `${k}: billed at the batch price`);
+  }
+  assert.equal(o.tickets.get(ids.good).state, 'done');
+  assert.deepEqual(o.batches.st.open, []);
+  o.stop();
 });

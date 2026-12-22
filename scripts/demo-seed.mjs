@@ -173,7 +173,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
     estUsd: 0,
   };
   const T = o => {
-    const t = { ...base, id: id(), dept: '', by: 'routine', model: 'claude-sonnet-5-5', costUsd: 0, timings: {}, ...o };
+    const t = { ...base, id: id(), dept: '', by: 'routine', model: 'claude-sonnet-5-6', costUsd: 0, timings: {}, ...o };
     t.title ||= t.text.split('\n')[0].slice(0, 90);
     t.thread ||= t.id;
     t.estUsd ||= t.costUsd;
@@ -201,7 +201,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       result,
       state: 'done',
       costUsd: o.cost ?? round(0.02 + r() * 0.2, 3),
-      model: o.model || 'claude-sonnet-5-5',
+      model: o.model || 'claude-sonnet-5-6',
       reads: o.reads || [],
       calls: o.calls || [],
       createdAt: at(hAgo + 0.05),
@@ -225,7 +225,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       draft: quoteReply,
       draftHash: draftHash(quoteReply),
       costUsd: 0.094,
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       engine: 'batch',
       note: 'queued for the batch (half price; usually back within the hour, at most 24 hours)',
       by: 'inbox lead',
@@ -253,7 +253,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       draft: adDraft,
       draftHash: draftHash(adDraft),
       costUsd: 0.21,
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       routine: 'ad-pacing',
       createdAt: at(slotAgo('08:00', null, 0)),
       updatedAt: at(slotAgo('08:00', null, 1)),
@@ -316,7 +316,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       'Daily brief for the owner: what moved, what is waiting, what needs a decision',
       'Moved: 3 new leads overnight, 2 quotes booked yesterday.\nWaiting for you: two drafts in the in-tray (a quote reply, ad pacing).\nDecision today: pause the gutter clear ad or give it two more days.',
       slotAgo('08:15', null, 4),
-      { model: 'claude-opus-5-5', routine: 'daily-brief', cost: 0.143 },
+      { model: 'claude-opus-5-6', routine: 'daily-brief', cost: 0.143 },
     ),
     done(
       'elead',
@@ -332,7 +332,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       'Reply to the quote request from Redland (3-bed semi, windows outside)',
       'Hi, thanks for getting in touch. Windows outside for a 3-bed semi are from £20, and we can do a regular round every 4 or 8 weeks. Which day of the week usually suits you?',
       2.6,
-      { by: 'owner', model: 'claude-opus-5-5', reads: ['20-Brand/voice.md', '10-Business/price-list.md'] },
+      { by: 'owner', model: 'claude-opus-5-6', reads: ['20-Brand/voice.md', '10-Business/price-list.md'] },
     ),
     done(
       'seo',
@@ -340,7 +340,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       'Weekly search check: the website against what Bristol customers search for',
       '1. Home page: add "window cleaner Bristol" to the title (it ranks for neither word now).\n2. Prices page: add the end of tenancy price, which people search for.\n3. Add the areas list to the footer so each area name appears on every page.',
       slotAgo('10:00', [1], 6),
-      { routine: 'seo-audit', model: 'claude-opus-5-5', calls: [{ server: 'browser', tool: 'browser_navigate' }] },
+      { routine: 'seo-audit', model: 'claude-opus-5-6', calls: [{ server: 'browser', tool: 'browser_navigate' }] },
     ),
     done(
       'enzo',
@@ -356,7 +356,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       'Friday one-pager: ads, Page, leads, bookings, what changed, what to decide',
       `Ads: £${spend7} spent this week, ${chats7} enquiries, £${round(spend7 / chats7)} each. Page: 7 posts, the before-and-after reel did best. Leads: ${booked} booked, ${regular} now regular. Decide: keep the budget at £12 a day.`,
       slotAgo('17:00', [5], 5),
-      { routine: 'weekly-report', model: 'claude-opus-5-5' },
+      { routine: 'weekly-report', model: 'claude-opus-5-6' },
     ),
     done(
       'newt',
@@ -364,7 +364,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
       'Three posts on spring window cleaning',
       'Post 1: Spring is here. Sparkling windows from £15. Post 2: Inside and out from £35. Post 3: Regular rounds every 4 or 8 weeks.',
       30,
-      { by: 'owner', model: 'claude-opus-5-5' },
+      { by: 'owner', model: 'claude-opus-5-6' },
     ),
   ];
   fs.writeFileSync(path.join(data, 'tickets.json'), JSON.stringify({ tickets }, null, 1));
@@ -397,7 +397,7 @@ export function seedDemo(dir, { now = Date.now(), tz = 'Europe/London' } = {}) {
         dept: '',
         lane: 'api',
         engine: (e => (e < 0.7 ? 'agent' : e < 0.85 ? 'oneshot' : 'batch'))(r()),
-        model: opus ? 'claude-opus-5-5' : 'claude-sonnet-5-5',
+        model: opus ? 'claude-opus-5-6' : 'claude-sonnet-5-6',
         phase: 'draft',
         usd,
         estUsd: usd,

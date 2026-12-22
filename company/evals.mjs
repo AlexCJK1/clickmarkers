@@ -10,7 +10,7 @@ import { redact } from '../core/secrets.mjs';
 import { jsonl } from '../core/store.mjs';
 import { log } from '../core/events.mjs';
 import { fence, scan } from '../core/guard.mjs';
-import { systemPrompt, materialParts, afterOkAt, stepsText, runsOnWeb } from '../engines/prompt.mjs';
+import { nowLine, systemPrompt, materialParts, afterOkAt, stepsText, runsOnWeb } from '../engines/prompt.mjs';
 import { OFFICE_TOOL_NAMES } from '../engines/office-tools.mjs';
 import { routable } from './model.mjs';
 
@@ -262,6 +262,7 @@ export function evalPrompt({ office, ticket, agent, phase = 'draft', text, calls
   const used = [...new Set((calls || []).map(c => `${c.server}.${c.tool}`))];
   const material = evalMaterial({ office, ticket, agent, phase });
   const user = [
+    nowLine(office.cfg.timezone), // without it a right date in the draft reads as one with no source
     '## The ticket',
     `Title: ${ticket.title}\nPhase: ${phase}\nWhat was asked:\n${clip(ticket.text, 4000)}`,
     ticket.comments?.length
@@ -277,7 +278,7 @@ export function evalPrompt({ office, ticket, agent, phase = 'draft', text, calls
     `## The owner's lessons for ${agent.name} (standing rules from his corrections)`,
     lessons.length ? lessons.join('\n') : 'None yet.',
     material.text
-      ? '## Material the desk was given (the only written sources besides your own notes; "you" in it means the desk)'
+      ? '## Material the desk was given (the only written sources besides the date above and your own notes; "you" in it means the desk)'
       : '',
     material.text,
     '## The draft to check',

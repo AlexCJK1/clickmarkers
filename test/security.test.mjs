@@ -23,6 +23,8 @@ import {
 } from '../engines/connectors.mjs';
 import { officeServer as _os } from '../engines/office-tools.mjs';
 import { toolGate, agentHook } from '../engines/agent.mjs';
+import { MODELS } from '../company/model.mjs';
+import { evalPrompt } from '../company/evals.mjs';
 import { userPrompt, systemPrompt, approvedSteps, runsOnWeb } from '../engines/prompt.mjs';
 import { officeServer, openPath } from '../engines/office-tools.mjs';
 import { buildRequest, withTokens, Batches } from '../engines/messages.mjs';
@@ -1435,8 +1437,10 @@ test("a connector token never goes on the command line; it travels in the run's 
     await o.run(o.tickets.get(t.id));
     const c = fake.calls()[0];
     assert.ok(c, 'the session started');
-    assert.doesNotMatch(JSON.stringify(c.argv), /META-SECRET-TOKEN/);
-    assert.match(JSON.stringify(c.argv), /\$\{META_MCP_TOKEN\}/);
+    assert.doesNotMatch(JSON.stringify(c.argv), /META-SECRET-TOKEN|META_MCP_TOKEN/);
+    // the connectors go in over stdin, still as a template: Claude Code fills it in from the environment
+    assert.doesNotMatch(c.stdin, /META-SECRET-TOKEN/);
+    assert.match(c.stdin, /\$\{META_MCP_TOKEN\}/);
     assert.equal(c.meta, 'META-SECRET-TOKEN-1234567890');
     assert.match(
       o.connectors.sdkServers(['meta-ads-remote'], { resolve: true })['meta-ads-remote'].headers.Authorization,
@@ -1552,6 +1556,62 @@ test('no shipped desk reads private material and reaches the web; one that does 
   }
 });
 
+test("a team member runs on the office's own model version, never on the one Claude Code picks for a short name", async () => {
+  const fake = fakeClaude();
+  const p = office({ lanes: { claudePath: fake.file }, security: { acceptExposure: ['mlead'] } });
+  const team = { riley: 'opus', newt: 'sonnet', gfx: 'haiku' };
+  p.company.agent('mlead').team = Object.keys(team);
+  for (const [id, model] of Object.entries(team)) p.company.agent(id).model = model;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test-abcdefghijkl';
+  try {
+    const t = p.tickets.create({
+      text: 'plan the week',
+      agent: 'mlead',
+      dept: 'marketing',
+      by: 'owner',
+      needsOk: true,
+    });
+    await p.run(p.tickets.get(t.id));
+    const { agents } = JSON.parse(fake.calls()[0].stdin.split('\n')[0]).request;
+    for (const [id, model] of Object.entries(team)) assert.equal(agents[id].model, MODELS[model], id);
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+    p.stop();
+  }
+});
+
+test('the checker is told the date the desk was told, in the user turn; its system prompt stays the same to the byte', t => {
+  const o = office();
+  const agent = o.company.agent('gfx');
+  const parent = o.tickets.create({ text: 'the Christmas posts', agent: 'cos', dept: 'exec', by: 'owner' });
+  const ticket = o.tickets.create({
+    text: 'a post for Friday',
+    agent: 'gfx',
+    dept: 'marketing',
+    by: 'owner',
+    parent: parent.id,
+  });
+  const ask = () => ({
+    check: evalPrompt({ office: o, ticket, agent, text: 'Out on Friday 25 December.' }),
+    desk: userPrompt({ ticket, phase: 'draft', vault: o.vault, tz: o.cfg.timezone }),
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 22, 9, 0) });
+  const one = ask();
+  t.mock.timers.setTime(Date.UTC(2026, 11, 23, 15, 30));
+  const two = ask();
+  for (const { check, desk } of [one, two]) {
+    const line = desk.split('\n')[0];
+    assert.match(line, /^Now: .*2026/);
+    assert.equal(check.user.split('\n')[0], line);
+    // the heading over the material says what counts as a source: it must not rule the date out again
+    assert.match(check.user, /the only written sources besides the date above and your own notes/);
+    assert.doesNotMatch(check.system, /Now:/);
+  }
+  assert.notEqual(one.check.user.split('\n')[0], two.check.user.split('\n')[0]);
+  assert.equal(one.check.system, two.check.system);
+  o.stop();
+});
+
 /* ---------- hidden addresses, sub-agents and the listening address ---------- */
 
 test('after the OK, an address hidden from the target check (a comment, a quoted part, an IP) is refused, by the gate and by the mail server', async () => {
@@ -1611,7 +1671,7 @@ test("Claude Code's own helpers are refused before they start, in a hook, since 
       tool_name: 'Agent',
       tool_input: { subagent_type: sub, description: 'd', prompt: 'p' },
     });
-  for (const sub of ['general-purpose', 'Explore', 'Plan', 'claude', ''])
+  for (const sub of ['general-purpose', 'Explore', 'Plan', 'claude', 'fork', ''])
     assert.equal((await call(sub)).hookSpecificOutput?.permissionDecision, 'deny', sub || 'no type');
   assert.deepEqual(await call('riley'), {}, "the desk's own team member starts as before");
   assert.deepEqual(

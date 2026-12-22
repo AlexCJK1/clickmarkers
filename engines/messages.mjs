@@ -15,8 +15,10 @@ import { INTERRUPTED } from '../company/tickets.mjs';
 const API = 'https://api.anthropic.com/v1';
 const VERSION = '2023-06-01';
 const MCP_BETA = 'mcp-client-2026-09-15';
-const PRICE = {
+export const PRICE = {
   // USD per million tokens: input, output, cache write (1h), cache read
+  'claude-opus-5-6': [4, 20, 8, 0.2],
+  'claude-sonnet-5-6': [2, 10, 4, 0.1],
   'claude-opus-5-5': [4, 20, 8, 0.2],
   'claude-sonnet-5-5': [2, 10, 4, 0.1],
   'claude-haiku-5-5': [0.1, 0.5, 0.2, 0.01],
@@ -142,6 +144,16 @@ function textOf(message) {
     .join('\n')
     .trim();
 }
+/**
+ * Why a 200 answer may not be used, or '' when it may. "schema_enforcement_failed" (Opus 5.6 and Sonnet 5.6) means the
+ * output never matched its schema: what is there may be empty, cut short or look whole, so all of it is thrown away. It
+ * is billed, and it is not asked again here: that would be a second bill, and web searches could run twice.
+ */
+export function unusable(message) {
+  const stop = message?.stop_reason || '';
+  if (stop === 'schema_enforcement_failed') return `stop_reason ${stop}: the answer did not fit the format asked for`;
+  return textOf(message) ? '' : `stop_reason ${stop || 'unknown'}: the answer has no text`;
+}
 function callsOf(message, t0) {
   return (message?.content || [])
     .filter(b => b.type === 'mcp_tool_use' || b.type === 'server_tool_use')
@@ -165,7 +177,7 @@ export async function runMessages({ office, ticket, agent, phase, childResults =
       const msg = j.error?.message || `HTTP ${res.status}`;
       return fail(msg, classifyApiError(msg, res.status) || 'api', t0, model);
     }
-    const text = textOf(j);
+    const why = unusable(j);
     const usd = priceOf(model, j.usage);
     office.events.emit('run', {
       ticket: ticket.id,
@@ -178,10 +190,10 @@ export async function runMessages({ office, ticket, agent, phase, childResults =
     });
     for (const c of callsOf(j, t0)) office.events.emit('call', { ticket: ticket.id, agent: agent.id, ...c });
     return {
-      ok: !!text,
-      text,
-      error: text ? '' : `stop_reason ${j.stop_reason}`,
-      kind: text ? '' : 'run',
+      ok: !why,
+      text: why ? '' : textOf(j),
+      error: why,
+      kind: why ? 'run' : '',
       cost: { usd, estUsd: usd, tokens: tokens(j.usage) },
       timings: { bootMs: 0, modelMs: Date.now() - t0, totalMs: Date.now() - t0 },
       calls: callsOf(j, t0),
@@ -380,18 +392,19 @@ export class Batches {
         // check, and an office that stops in that time must not hand the same answer over again when it comes back.
         item.handed = Date.now();
         this.save();
-        const ok = r.result?.type === 'succeeded';
+        const answered = r.result?.type === 'succeeded'; // answered and billed, which is not yet an answer to use
         const msg = r.result?.message;
-        const usd = ok ? priceOf(item.model, msg.usage, { batch: true }) : 0;
+        const why = answered ? unusable(msg) : `batch ${r.result?.type}: ${r.result?.error?.message || ''}`;
+        const usd = answered ? priceOf(item.model, msg.usage, { batch: true }) : 0;
         try {
           await this.office.finishRun(
             item.ticket,
             item.phase,
             {
-              ok: ok && !!textOf(msg),
-              text: ok ? textOf(msg) : '',
-              error: ok ? '' : `batch ${r.result?.type}: ${r.result?.error?.message || ''}`,
-              kind: ok ? '' : 'run',
+              ok: !why,
+              text: why ? '' : textOf(msg),
+              error: why,
+              kind: why ? 'run' : '',
               cost: { usd, estUsd: usd, tokens: tokens(msg?.usage) },
               timings: { bootMs: 0, modelMs: 0, totalMs: Date.now() - item.at },
               calls: [],
