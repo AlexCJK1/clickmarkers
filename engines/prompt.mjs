@@ -180,6 +180,9 @@ export const approvedSteps = ticket => {
   return stepsText(d).trim() ? stepsText(d) : d;
 };
 
+/** The date and time a run is told. One line for a desk and for the checker of its draft, so they agree on the day. */
+export const nowLine = tz => `Now: ${stamp(Date.now(), tz)} (${tz}).`;
+
 export function userPrompt({
   ticket,
   phase = 'draft',
@@ -191,7 +194,7 @@ export function userPrompt({
   childResults = [],
   web = false,
 }) {
-  const parts = [`Now: ${stamp(Date.now(), tz)} (${tz}).`];
+  const parts = [nowLine(tz)];
   // The execute run sees the approved draft and nothing else that could have been planted since: no notebook, no
   // thread, no notes picked for the task, no drop folder, no ticket comments, no delegated brief. What it may send
   // is fixed by the owner's OK, and the engines refuse any outbound tool the approved steps do not name.

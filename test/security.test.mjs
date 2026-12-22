@@ -24,6 +24,7 @@ import {
 import { officeServer as _os } from '../engines/office-tools.mjs';
 import { toolGate, agentHook } from '../engines/agent.mjs';
 import { MODELS } from '../company/model.mjs';
+import { evalPrompt } from '../company/evals.mjs';
 import { userPrompt, systemPrompt, approvedSteps, runsOnWeb } from '../engines/prompt.mjs';
 import { officeServer, openPath } from '../engines/office-tools.mjs';
 import { buildRequest, withTokens, Batches } from '../engines/messages.mjs';
@@ -1577,6 +1578,29 @@ test("a team member runs on the office's own model version, never on the one Cla
     delete process.env.ANTHROPIC_API_KEY;
     p.stop();
   }
+});
+
+test('the checker is told the date the desk was told, in the user turn; its system prompt stays the same to the byte', t => {
+  const o = office();
+  const agent = o.company.agent('gfx');
+  const ticket = o.tickets.create({ text: 'a post for Friday', agent: 'gfx', dept: 'marketing', by: 'owner' });
+  const ask = () => ({
+    check: evalPrompt({ office: o, ticket, agent, text: 'Out on Friday 25 December.' }),
+    desk: userPrompt({ ticket, phase: 'draft', vault: o.vault, tz: o.cfg.timezone }),
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 22, 9, 0) });
+  const one = ask();
+  t.mock.timers.setTime(Date.UTC(2026, 11, 23, 15, 30));
+  const two = ask();
+  for (const { check, desk } of [one, two]) {
+    const line = desk.split('\n')[0];
+    assert.match(line, /^Now: .*2026/);
+    assert.equal(check.user.split('\n')[0], line);
+    assert.doesNotMatch(check.system, /Now:/);
+  }
+  assert.notEqual(one.check.user.split('\n')[0], two.check.user.split('\n')[0]);
+  assert.equal(one.check.system, two.check.system);
+  o.stop();
 });
 
 /* ---------- hidden addresses, sub-agents and the listening address ---------- */
