@@ -251,7 +251,6 @@ test('company: the evals desk is in the org chart, has no tools, reports to the 
   assert.equal(e.role, 'Evaluations desk');
   assert.equal(e.dept, 'exec');
   assert.equal(e.reportsTo, 'cos');
-  assert.equal(e.model, 'opus');
   assert.equal(e.effort, 'medium');
   assert.deepEqual(e.tools, []);
   assert.deepEqual(e.office, []);
@@ -262,7 +261,15 @@ test('company: the evals desk is in the org chart, has no tools, reports to the 
   assert.equal(c.byName('EVALUATIONS').id, EVALS_ID);
   assert.equal(e.routable, false, 'it takes no jobs');
   assert.doesNotMatch(JSON.stringify(e), new RegExp(EM), 'no em dashes in the desk text');
-  assert.deepEqual(loadConfig(ROOT).evaluations, { enabled: true, maxRounds: 2, model: 'opus', effort: 'medium' });
+  // by its full id: the short name follows the office's default, and a newer model was never tried as the checker
+  assert.equal(e.model, 'claude-opus-5-5');
+  assert.equal(new Company(path.join(ROOT, 'company/company.json')).agent(EVALS_ID).model, 'claude-opus-5-5');
+  assert.deepEqual(loadConfig(ROOT).evaluations, {
+    enabled: true,
+    maxRounds: 2,
+    model: 'claude-opus-5-5',
+    effort: 'medium',
+  });
 });
 
 test('a pass goes straight to the owner with the verdict on the ticket', async () => {
@@ -282,7 +289,7 @@ test('a pass goes straight to the owner with the verdict on the ticket', async (
   assert.equal(seen.length, 1);
   assert.equal(seen[0].agent, EVALS_ID, 'billed to the evals desk in the ledger');
   assert.equal(seen[0].phase, 'eval');
-  assert.equal(seen[0].model, 'opus');
+  assert.equal(seen[0].model, 'claude-opus-5-5');
   assert.equal(seen[0].effort, 'medium');
   assert.equal(seen[0].dept, 'exec');
   o.stop();
@@ -1015,6 +1022,7 @@ test("cache stability: the desk's system prompt is the same bytes whether or not
 
 test('the model check goes through quick() as agent evals: cached system block, Opus 5.5 at medium effort, a ledger line', async () => {
   const o = office();
+  o.company.agent(EVALS_ID).model = 'opus'; // an owner's own company file, from before the checker was pinned
   const real = globalThis.fetch;
   const keep = process.env.CLICKMARKERS_NO_MODELS;
   delete process.env.CLICKMARKERS_NO_MODELS;

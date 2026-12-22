@@ -10,7 +10,7 @@
 // prefix, a routine, a workflow, a delegation or a team all skip it), does, brief.
 import fs from 'node:fs';
 
-export const MODELS = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
+export const MODELS = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5' };
 export const modelId = m => MODELS[m] || m || MODELS.opus;
 /** Can a job be given to this desk? Every desk can unless its file says `routable: false` (the evaluations desk). */
 export const routable = a => !!a && a.routable !== false;

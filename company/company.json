@@ -87,7 +87,7 @@
    "name": "EVALUATIONS",
    "role": "Evaluations desk",
    "dept": "exec",
-   "model": "opus",
+   "model": "claude-opus-5-5",
    "reportsTo": "cos",
    "effort": "medium",
    "budgetUsd": 2,

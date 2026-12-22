@@ -12,8 +12,8 @@ import { Icon, Tip, announce } from './ui.jsx';
 
 const MODELS = [
   ['', "Desk's own", 'what the desk is set to'],
-  ['opus', 'Opus 5.5', 'thinks hardest'],
-  ['sonnet', 'Sonnet 5.5', 'routing, digests'],
+  ['opus', 'Opus 5.6', 'thinks hardest'],
+  ['sonnet', 'Sonnet 5.6', 'routing, digests'],
   ['haiku', 'Haiku 5.5', 'sorting, extracting'],
 ];
 const EFFORTS = [

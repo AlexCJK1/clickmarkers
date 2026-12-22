@@ -1,4 +1,4 @@
-// Compare the 5.5 and 5.6 models on ten made-up tickets before the office's default changes (company/model.mjs).
+// Compare the 5.5 and 5.6 models on ten made-up tickets, for a change of the office's default (company/model.mjs).
 // Each model writes one draft per ticket, then one fixed model runs the evaluations check on every draft. It uses
 // the example company and notes only, never the owner's, and gives the desks no tools. Every call is billed to the
 // API key; a call that could take the bill past --max is not made. The limit is for one run:

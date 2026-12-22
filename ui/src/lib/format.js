@@ -86,10 +86,10 @@ export function until(ts, now = Date.now()) {
       : `in ${m} min`;
 }
 
-/** claude-opus-5-5 or "opus" to "Opus 5.5". */
+/** claude-opus-5-6 or "opus" to "Opus 5.6". The short names follow MODELS in company/model.mjs. */
 export function modelName(m) {
   const s = String(m || '');
-  const short = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' }[s];
+  const short = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5' }[s];
   if (short) return short;
   const x = s.replace(/^claude-/, '').match(/^([a-z]+)-(\d+)-(\d+)/);
   return x ? `${x[1].charAt(0).toUpperCase()}${x[1].slice(1)} ${x[2]}.${x[3]}` : s;

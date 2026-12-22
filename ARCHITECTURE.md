@@ -120,7 +120,7 @@ asked again on its own. The office sends no output schema today, so that stop re
 
 **Prompt caching.** The system prompt is byte-identical across runs of a desk (company, desk, rules,
 business note, standing notes, skills, lessons, in a fixed order). Everything that changes per run goes
-in the user turn. On Opus and Sonnet 5.5 a cache read costs a twentieth of fresh input; on Haiku 5.5, a tenth.
+in the user turn. On Opus and Sonnet 5.6 a cache read costs a twentieth of fresh input; on Haiku 5.5, a tenth.
 
 **Tool search.** Connector schemas load on demand (`ENABLE_TOOL_SEARCH`). Measured in October 2026:
 Meta's Ads server is 97 tools and about 224,000 tokens up front without it, and 417 tokens with it. A
@@ -128,7 +128,9 @@ registry entry's `only` list (or a desk's `toolsOnly`) trims a server further. `
 <connector>` measures a connector on your own key (one tiny Haiku session per setting).
 
 **Models.** `opus` for desks that think, `sonnet` for routing and digests, `haiku` for sorting lessons.
-Any full model id works.
+Any full model id works. `MODELS` in `company/model.mjs` says which version each short name means: Opus 5.6,
+Sonnet 5.6 and Haiku 5.5. The evaluations desk stays on `claude-opus-5-5`, by full id in `evaluations.model`:
+5.6 has not been tried as the checker.
 
 ## 5. Money
 
